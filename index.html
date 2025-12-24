@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<title>2인용 격투 게임</title>
+<style>
+  body {
+    margin: 0;
+    background: #333;
+    color: white;
+    text-align: center;
+  }
+  #gameArea {
+    position: relative;
+    width: 800px;
+    height: 400px;
+    margin: 40px auto;
+    background: #555;
+    border: 2px solid #fff;
+  }
+  .player {
+    position: absolute;
+    width: 50px;
+    height: 50px;
+    transition: transform 0.1s, opacity 0.1s;
+  }
+  #player1 { background: red; }
+  #player2 { background: blue; }
+
+  .attack { transform: scaleX(1.25); }
+  .parry { outline: 3px solid yellow; }
+  .stun { opacity: 0.35; }
+
+  .healthBar {
+    width: 300px;
+    height: 20px;
+    margin: 10px auto;
+    background: #777;
+    border: 1px solid #fff;
+  }
+  .health {
+    height: 100%;
+    background: lime;
+    width: 100%;
+  }
+
+  #winner {
+    font-size: 36px;
+    display: none;
+  }
+</style>
+</head>
+<body>
+
+<h1>2인용 격투 게임</h1>
+<div class="healthBar"><div id="health1" class="health"></div></div>
+<div class="healthBar"><div id="health2" class="health"></div></div>
+
+<div id="gameArea">
+  <div id="player1" class="player"></div>
+  <div id="player2" class="player"></div>
+</div>
+<div id="winner"></div>
+
+<script>
+const player1 = document.getElementById("player1");
+const player2 = document.getElementById("player2");
+const health1 = document.getElementById("health1");
+const health2 = document.getElementById("health2");
+const winner = document.getElementById("winner");
+
+const keys = {};
+document.addEventListener("keydown", e => keys[e.key] = true);
+document.addEventListener("keyup", e => keys[e.key] = false);
+
+const gravity = 1.2;
+const speed = 4;
+const jumpPower = 18;
+
+// ⭐ 공격 & 패링 공통 히트박스
+const hitWidth = 120;
+const hitHeight = 90;
+const hitOffset = 35;
+
+const attackDamage = 10;
+const knockbackPower = 12;
+const dashPower = 14;
+const dashTime = 160;     // 대쉬 시간 증가
+
+const parryTime = 300;   // ⭐ 패링 판정 시간 증가
+const stunTime = 500;
+const parryFailDelay = 350;
+
+let p1 = { x:50, y:0, vx:0, vy:0, hp:100, jumping:false, attacking:false, parrying:false, stunned:false, parrySuccess:false };
+let p2 = { x:700, y:0, vx:0, vy:0, hp:100, jumping:false, attacking:false, parrying:false, stunned:false, parrySuccess:false };
+
+function rectHit(a, b) {
+  return (
+    a.x < b.x + b.width &&
+    a.x + a.width > b.x &&
+    a.y < b.y + b.height &&
+    a.y + a.height > b.y
+  );
+}
+
+function stun(player, el, time) {
+  player.stunned = true;
+  el.classList.add("stun");
+  setTimeout(() => {
+    player.stunned = false;
+    el.classList.remove("stun");
+  }, time);
+}
+
+function parry(player, el) {
+  if (player.parrying || player.stunned) return;
+
+  player.parrying = true;
+  player.parrySuccess = false;
+  el.classList.add("parry");
+
+  setTimeout(() => {
+    player.parrying = false;
+    el.classList.remove("parry");
+
+    if (!player.parrySuccess) {
+      stun(player, el, parryFailDelay);
+    }
+  }, parryTime);
+}
+
+// ⭐ 공격 시작
+function startAttack(attacker) {
+  attacker.attacking = true;
+  attacker.attackTimer = dashTime;
+}
+
+// ⭐ 공격 판정은 매 프레임 실행
+function handleAttack(attacker, defender, attackerEl) {
+  if (!attacker.attacking) return;
+
+  const dir = attacker.x < defender.x ? 1 : -1;
+
+  const hitbox = {
+    x: attacker.x + (dir === 1 ? hitOffset : -hitWidth - hitOffset),
+    y: attacker.y,
+    width: hitWidth,
+    height: hitHeight
+  };
+
+  const defenderBox = {
+    x: defender.x,
+    y: defender.y,
+    width: 50,
+    height: 50
+  };
+
+  if (rectHit(hitbox, defenderBox)) {
+    // ⭐ 패링 우선 판정
+    if (defender.parrying) {
+      defender.parrySuccess = true;
+      stun(attacker, attackerEl, stunTime);
+      attacker.attacking = false;
+      return;
+    }
+
+    // 일반 피격
+    defender.hp = Math.max(0, defender.hp - attackDamage);
+    defender.vx = dir * knockbackPower;
+    defender.vy = 6;
+    attacker.attacking = false;
+  }
+}
+
+function updatePlayer(p, controls, enemy, el, enemyEl) {
+  if (p.stunned) return;
+
+  if (!p.attacking) {
+    if (keys[controls.left]) p.vx = -speed;
+    else if (keys[controls.right]) p.vx = speed;
+    else p.vx *= 0.8;
+  }
+
+  if (keys[controls.jump] && !p.jumping) {
+    p.vy = jumpPower;
+    p.jumping = true;
+  }
+
+  if (keys[controls.attack] && !p.attacking) {
+    startAttack(p);
+    p.vx = dashPower * (p.x < enemy.x ? 1 : -1);
+    el.classList.add("attack");
+    keys[controls.attack] = false;
+  }
+
+  if (keys[controls.parry]) {
+    parry(p, el);
+    keys[controls.parry] = false;
+  }
+
+  if (p.attacking) {
+    p.attackTimer -= 16;
+    handleAttack(p, enemy, el);
+
+    if (p.attackTimer <= 0) {
+      p.attacking = false;
+      el.classList.remove("attack");
+      p.vx = 0;
+    }
+  }
+
+  p.vy -= gravity;
+  p.x += p.vx;
+  p.y += p.vy;
+
+  if (p.y <= 0) {
+    p.y = 0;
+    p.vy = 0;
+    p.jumping = false;
+  }
+
+  p.x = Math.max(0, Math.min(750, p.x));
+}
+
+function update() {
+  updatePlayer(p1, { left:"a", right:"d", jump:"w", attack:"s", parry:"e" }, p2, player1, player2);
+  updatePlayer(p2, { left:"ArrowLeft", right:"ArrowRight", jump:"ArrowUp", attack:"ArrowDown", parry:"/" }, p1, player2, player1);
+
+  player1.style.left = p1.x + "px";
+  player1.style.bottom = p1.y + "px";
+  player2.style.left = p2.x + "px";
+  player2.style.bottom = p2.y + "px";
+
+  health1.style.width = p1.hp + "%";
+  health2.style.width = p2.hp + "%";
+
+  if (p1.hp <= 0 || p2.hp <= 0) {
+    winner.textContent = p1.hp <= 0 ? "플레이어 2 승리!" : "플레이어 1 승리!";
+    winner.style.display = "block";
+    return;
+  }
+
+  requestAnimationFrame(update);
+}
+
+update();
+</script>
+</body>
+</html>
